@@ -1,0 +1,48 @@
+import { Module } from '@nestjs/common';
+import { HealthModule, JwtAuthGuard, PUBLICADOR_NOTIFICACAO, TOKENS_REVOGADOS } from '@app/compartilhado';
+import { PostgresTokensRevogados, SqsPublicadorNotificacao } from '@app/infra';
+import { AvisarConclusaoRegistro } from './aplicacao/avisar-conclusao';
+import { ConcluirRegistro } from './aplicacao/concluir-registro';
+import { DetalharRegistro, ListarRegistros } from './aplicacao/consultar-registros';
+import { CREDITOS_CLIENT, REGISTRO_REPOSITORIO } from './dominio/portas';
+import { ConclusaoController, RegistrosController } from './entrada/registros.controller';
+import { CREDITOS_URL, CreditosClientHttp } from './infra/creditos-client.http';
+import { PrismaService } from './infra/prisma.service';
+import { RegistroRepositorioPrisma } from './infra/registro-repositorio.prisma';
+import { RelatoriosDatabaseService } from './infra/relatorios-database.service';
+
+/**
+ * Serviço Registros e Relatórios (comp. 15 Conclusão do Registro, 18 Consulta).
+ *
+ * Raiz de composição: o único lugar que sabe qual implementação atende cada porta.
+ * Trocar Prisma ou HTTP por outra tecnologia muda só esta lista (DIP + OCP).
+ */
+@Module({
+  imports: [HealthModule.para('relatorios-api')],
+  controllers: [RegistrosController, ConclusaoController],
+  providers: [
+    ConcluirRegistro,
+    AvisarConclusaoRegistro,
+    ListarRegistros,
+    DetalharRegistro,
+    JwtAuthGuard,
+    PrismaService,
+    RelatoriosDatabaseService,
+    { provide: REGISTRO_REPOSITORIO, useClass: RegistroRepositorioPrisma },
+    { provide: CREDITOS_CLIENT, useClass: CreditosClientHttp },
+    { provide: CREDITOS_URL, useFactory: () => obrigatoria('CREDITOS_URL') },
+    { provide: PUBLICADOR_NOTIFICACAO, useFactory: () => new SqsPublicadorNotificacao() },
+    {
+      provide: TOKENS_REVOGADOS,
+      useFactory: (db: RelatoriosDatabaseService) => new PostgresTokensRevogados(db),
+      inject: [RelatoriosDatabaseService],
+    },
+  ],
+})
+export class AppModule {}
+
+function obrigatoria(nome: string): string {
+  const valor = process.env[nome];
+  if (!valor) throw new Error(`Variável de ambiente ${nome} não definida`);
+  return valor;
+}
